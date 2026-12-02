@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f5f4f1">
+    <title>Journal | Homelab</title>
+    <link rel="stylesheet" href="/styles.css">
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <div class="page-shell">
+      <header class="site-header">
+        <a class="brand" href="/" aria-label="Homelab Journal">
+          <span class="brand-icon" aria-hidden="true">J</span>
+          <span>homelab <strong>journal</strong></span>
+        </a>
+        <div class="user-tools" id="user-tools" hidden>
+          <span class="user-name" id="user-name"></span>
+          <label class="sr-only" for="accent-select">Journal accent</label>
+          <select id="accent-select" aria-label="Journal accent">
+            <option value="violet">Violet theme</option>
+            <option value="teal">Teal theme</option>
+            <option value="amber">Amber theme</option>
+            <option value="rose">Rose theme</option>
+          </select>
+          <button class="button button-quiet" id="logout" type="button">Sign out</button>
+        </div>
+      </header>
+
+      <main>
+        <section class="login-panel" id="login-panel" hidden>
+          <p class="eyebrow">A quiet place to reflect</p>
+          <h1>Your journal,<br>your own space.</h1>
+          <p class="intro-copy">Sign in to write privately. Each account has its own entries, prompts, and accent theme.</p>
+          <form id="login-form" class="login-form">
+            <label for="username">Username</label>
+            <input id="username" name="username" autocomplete="username" required>
+            <label for="password">Password</label>
+            <input id="password" name="password" type="password" autocomplete="current-password" required>
+            <p class="form-error" id="login-error" role="alert"></p>
+            <button class="button button-primary" type="submit">Sign in</button>
+          </form>
+          <p class="setup-help" id="setup-help" hidden>
+            No accounts have been created yet. An administrator can add separate
+            accounts with <code>JOURNAL_USER_PASSWORD=&lt;secret&gt; npm run user -- add &lt;username&gt;</code>.
+          </p>
+        </section>
+
+        <section class="journal" id="journal" hidden>
+          <section class="intro">
+            <p class="eyebrow">A little time for yourself</p>
+            <h1 id="page-title">Your journal</h1>
+            <p class="intro-copy">Capture the moments, lessons, and hopes that make up your story.</p>
+          </section>
+
+          <nav class="journal-toolbar" aria-label="Journal view">
+            <div class="cadence-tabs" role="group" aria-label="Entry cadence">
+              <button class="tab-button" id="monthly-tab" type="button" aria-pressed="true">Monthly</button>
+              <button class="tab-button" id="yearly-tab" type="button" aria-pressed="false">Yearly</button>
+            </div>
+            <div class="toolbar-actions">
+              <button class="button button-quiet" id="trash-toggle" type="button" aria-pressed="false">Trash</button>
+              <button class="button button-primary" id="create-toggle" type="button">+ New entry</button>
+            </div>
+          </nav>
+
+          <section class="create-panel panel" id="create-panel" hidden>
+            <form id="create-form">
+              <div class="panel-heading">
+                <div>
+                  <p class="eyebrow">Start a reflection</p>
+                  <h2 id="create-heading">New monthly entry</h2>
+                </div>
+                <button class="icon-button" id="close-create" type="button" aria-label="Close new entry form">×</button>
+              </div>
+              <label id="month-label" for="period-month">Month</label>
+              <input id="period-month" type="month">
+              <label id="year-label" for="period-year" hidden>Year</label>
+              <input id="period-year" type="number" min="1900" max="9999" step="1" hidden>
+              <p class="form-hint" id="template-hint"></p>
+              <p class="form-error" id="create-error" role="alert"></p>
+              <div class="panel-actions">
+                <button class="button button-quiet" id="cancel-create" type="button">Cancel</button>
+                <button class="button button-primary" id="create-submit" type="submit">Create entry</button>
+              </div>
+            </form>
+          </section>
+
+          <details class="template-panel panel" id="template-panel">
+            <summary>
+              <span>
+                <strong id="template-heading">Monthly prompts</strong>
+                <small>Customize the questions used for new entries. Existing entries keep their original prompts.</small>
+              </span>
+              <span class="summary-count" id="template-count"></span>
+            </summary>
+            <form class="template-form" id="template-form">
+              <label class="sr-only" for="new-prompt">New journal prompt</label>
+              <input id="new-prompt" maxlength="300" placeholder="Add a question for future entries" required>
+              <button class="button button-primary" type="submit">Add prompt</button>
+            </form>
+            <p class="form-error" id="template-error" role="alert"></p>
+            <ul class="template-list" id="template-list"></ul>
+          </details>
+
+          <section class="entries-section">
+            <div class="list-heading">
+              <div>
+                <p class="eyebrow" id="list-eyebrow">Your reflections</p>
+                <h2 id="list-title">Monthly entries</h2>
+              </div>
+              <p class="entry-count" id="entry-count" aria-live="polite"></p>
+            </div>
+            <p class="page-error" id="page-error" role="alert"></p>
+            <div class="entry-list" id="entry-list" aria-live="polite"></div>
+            <div class="empty-state" id="empty-state" hidden>
+              <span class="empty-mark" aria-hidden="true">✦</span>
+              <h3 id="empty-title">Your first reflection is waiting.</h3>
+              <p id="empty-copy">Add a prompt, then create an entry whenever you’re ready.</p>
+            </div>
+          </section>
+          <p class="privacy-note">Journal answers are private to your account and are never included in application logs or metric labels.</p>
+        </section>
+      </main>
+      <footer class="site-footer">Small reflections add up to a life well noticed.</footer>
+    </div>
+  </body>
+</html>
