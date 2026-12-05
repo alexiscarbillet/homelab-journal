@@ -13,8 +13,14 @@ server.listen(port, host, () => {
   }));
 });
 
+// Closing the server also closes the database (server "close" handler), which checkpoints the
+// SQLite WAL. Kubernetes sends SIGKILL after 30s, so give in-flight requests 10s, then force it.
+let shuttingDown = false;
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(JSON.stringify({ level: "info", event: "shutdown_started", signal }));
     server.close((error) => {
       if (error) {
         console.error(JSON.stringify({
@@ -25,5 +31,11 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
         process.exitCode = 1;
       }
     });
+    server.closeIdleConnections();
+    setTimeout(() => {
+      console.error(JSON.stringify({ level: "warn", event: "shutdown_forced", signal }));
+      server.closeAllConnections();
+      setTimeout(() => process.exit(process.exitCode ?? 1), 1000).unref();
+    }, 10000).unref();
   });
 }
