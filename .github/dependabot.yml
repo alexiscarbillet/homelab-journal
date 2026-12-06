@@ -19,6 +19,10 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    # Node majors are chosen on purpose (even = LTS): Dependabot proposed node 25, end of life.
+    ignore:
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
   # GitHub Actions: SHA pins in .github/workflows; one grouped PR a week.
   - package-ecosystem: github-actions
     directory: /
