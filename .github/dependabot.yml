@@ -19,6 +19,8 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    cooldown:
+      default-days: 7
     # Node majors are chosen on purpose (even = LTS): Dependabot proposed node 25, end of life.
     ignore:
       - dependency-name: node
