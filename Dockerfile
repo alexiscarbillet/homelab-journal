@@ -7,6 +7,14 @@ ENV NODE_ENV=production \
 
 WORKDIR /app
 
+# Runtime needs only node: drop npm/npx/corepack/yarn (their bundled packages, e.g. node-tar,
+# were the Trivy HIGH findings) and apply Alpine security updates. Admin scripts run with node,
+# e.g. `node scripts/manage-user.js` instead of `npm run user`.
+RUN apk upgrade --no-cache \
+ && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+           /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+           /opt/yarn-* /usr/local/bin/yarn /usr/local/bin/yarnpkg
+
 RUN mkdir -p /data && chown 1000:1000 /data
 
 COPY --chown=1000:1000 package.json server.js ./
