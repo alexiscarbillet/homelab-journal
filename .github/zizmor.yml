@@ -1,0 +1,10 @@
+# zizmor (GitHub Actions static analysis) settings.
+# unpinned-uses: workflows name actions by version tag (actions/checkout@v7.0.1); the exact commit
+# of every action, including the ones composite actions call, is pinned in
+# .github/workflows/actions.lock (gh actions-lock), which GitHub enforces at run time. So a tag
+# ("ref-pin") is enough here; Dependabot updates the tag and the lockfile together.
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        "*": ref-pin
