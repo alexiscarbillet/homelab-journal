@@ -13,12 +13,19 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const cert = (role, user) => encodeURIComponent(`Subject="OU=${role},CN=${user}"`);
 const as = (user, role = "member") => ({ "X-Forwarded-Tls-Client-Cert-Info": cert(role, user) });
 
+// fetch keeps connections alive; drop them so close() returns (and the database closes) at once.
+function closeServer(server) {
+  if (!server.listening) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    server.close((error) => error ? reject(error) : resolve());
+    server.closeAllConnections();
+  });
+}
+
 async function listen(server, t) {
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
-  t.after(() => new Promise((resolve, reject) => {
-    server.close((error) => error ? reject(error) : resolve());
-  }));
+  t.after(() => closeServer(server));
   return `http://127.0.0.1:${server.address().port}`;
 }
 
@@ -27,8 +34,14 @@ async function startApp(t, env = { IDENTITY_REQUIRED: "true" }) {
   const dbPath = join(directory, "journal.sqlite");
   let currentTime = new Date("2026-01-01T12:00:00.000Z");
   const server = createApp({ dbPath, env, clock: () => new Date(currentTime) });
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  const baseUrl = await listen(server, t);
+  // One hook, in order: hooks run in registration order, and Windows cannot delete an open database.
+  t.after(async () => {
+    await closeServer(server);
+    await rm(directory, { recursive: true, force: true });
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
   return {
     server,
     baseUrl,
