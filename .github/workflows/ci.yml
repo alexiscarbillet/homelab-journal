@@ -27,8 +27,7 @@ jobs:
           node --check tracing.mjs
           node --check src/app.js
           node --check src/database.js
-          node --check src/passwords.js
-          node --check scripts/manage-user.js
+          node --check src/identity.js
           node --check public/app.js
       - name: Run tests
         run: npm test
