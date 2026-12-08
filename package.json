@@ -8,8 +8,7 @@
   },
   "scripts": {
     "start": "node --import ./tracing.mjs server.js",
-    "test": "node --test",
-    "user": "node scripts/manage-user.js"
+    "test": "node --test"
   },
   "dependencies": {
     "@opentelemetry/api": "1.10.0",

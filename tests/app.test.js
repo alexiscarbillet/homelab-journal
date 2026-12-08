@@ -4,54 +4,46 @@ import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { createApp } from "../src/app.js";
-import { createDatabase, createLocalUser, resetLocalPassword } from "../src/database.js";
+import { createApp, createMetricsServer } from "../src/app.js";
+import { identityFromRequest, resetAuthzMetrics } from "../src/identity.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const PASSWORD = "correct horse battery staple";
 
-async function startApp(t, users = []) {
-  const directory = await mkdtemp(join(tmpdir(), "homelab-journal-test-"));
-  const dbPath = join(directory, "journal.sqlite");
-  const database = createDatabase(dbPath);
-  for (const username of users) {
-    await createLocalUser(database, username, PASSWORD);
-  }
-  database.close();
+// What Traefik's passTLSClientCert middleware sends for a personal certificate.
+const cert = (role, user) => encodeURIComponent(`Subject="OU=${role},CN=${user}"`);
+const as = (user, role = "member") => ({ "X-Forwarded-Tls-Client-Cert-Info": cert(role, user) });
 
-  let currentTime = new Date("2026-01-01T12:00:00.000Z");
-  const server = createApp({
-    dbPath,
-    clock: () => new Date(currentTime),
-    secureCookie: false
-  });
+async function listen(server, t) {
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
-  const address = server.address();
-  t.after(async () => {
-    await new Promise((resolve, reject) => {
-      server.close((error) => error ? reject(error) : resolve());
-    });
-    await rm(directory, { recursive: true, force: true });
-  });
+  t.after(() => new Promise((resolve, reject) => {
+    server.close((error) => error ? reject(error) : resolve());
+  }));
+  return `http://127.0.0.1:${server.address().port}`;
+}
 
+async function startApp(t, env = { IDENTITY_REQUIRED: "true" }) {
+  const directory = await mkdtemp(join(tmpdir(), "homelab-journal-test-"));
+  const dbPath = join(directory, "journal.sqlite");
+  let currentTime = new Date("2026-01-01T12:00:00.000Z");
+  const server = createApp({ dbPath, env, clock: () => new Date(currentTime) });
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const baseUrl = await listen(server, t);
   return {
-    baseUrl: `http://127.0.0.1:${address.port}`,
-    dbPath,
+    server,
+    baseUrl,
     advanceTime(milliseconds) {
       currentTime = new Date(currentTime.getTime() + milliseconds);
     }
   };
 }
 
-async function request(baseUrl, path, options = {}, cookie = null) {
+async function request(baseUrl, path, options = {}, identity = {}) {
   const headers = {
     ...(options.body ? { "Content-Type": "application/json" } : {}),
+    ...identity,
     ...(options.headers ?? {})
   };
-  if (cookie) {
-    headers.Cookie = cookie;
-  }
   const response = await fetch(`${baseUrl}${path}`, { ...options, headers });
   const body = response.headers.get("content-type")?.includes("application/json")
     ? await response.json()
@@ -59,92 +51,103 @@ async function request(baseUrl, path, options = {}, cookie = null) {
   return { response, body };
 }
 
-async function signIn(baseUrl, username) {
-  const result = await request(baseUrl, "/api/login", {
-    method: "POST",
-    body: JSON.stringify({ username, password: PASSWORD })
-  });
-  assert.equal(result.response.status, 200);
-  const setCookie = result.response.headers.get("set-cookie");
-  assert.match(setCookie, /HttpOnly/);
-  assert.match(setCookie, /SameSite=Lax/);
-  return setCookie.split(";")[0];
-}
-
-async function addTemplate(baseUrl, cookie, cadence = "monthly", prompt = "What mattered?") {
+async function addTemplate(baseUrl, identity, cadence = "monthly", prompt = "What mattered?") {
   const result = await request(baseUrl, "/api/templates", {
     method: "POST",
     body: JSON.stringify({ cadence, prompt })
-  }, cookie);
+  }, identity);
   assert.equal(result.response.status, 201);
   return result.body.template;
 }
 
-async function addEntry(baseUrl, cookie, cadence = "monthly", periodStart = "2026-01-01") {
+async function addEntry(baseUrl, identity, cadence = "monthly", periodStart = "2026-01-01") {
   return request(baseUrl, "/api/entries", {
     method: "POST",
     body: JSON.stringify({ cadence, periodStart })
-  }, cookie);
+  }, identity);
 }
 
-test("serves the login page while keeping journal APIs private", async (t) => {
-  const { baseUrl } = await startApp(t);
-  const setup = await request(baseUrl, "/api/setup");
-  const page = await request(baseUrl, "/");
-  const entries = await request(baseUrl, "/api/entries");
-
-  assert.deepEqual(setup.body, { accountSetupRequired: true });
-  assert.equal(page.response.status, 200);
-  assert.match(page.body, /Your journal/);
-  assert.equal(entries.response.status, 401);
+test("identity: parses Traefik's header, rejects devices and look-alikes", () => {
+  const env = { IDENTITY_REQUIRED: "true" };
+  const req = (value) => ({ headers: value === undefined ? {} : { "x-forwarded-tls-client-cert-info": value } });
+  assert.deepEqual(identityFromRequest(req(cert("admin", "alice")), env), { role: "admin", user: "alice" });
+  assert.equal(identityFromRequest(req(encodeURIComponent('Subject="CN=device1"')), env), null);
+  assert.equal(identityFromRequest(req(cert("root", "alice")), env), null);
+  assert.equal(identityFromRequest(req(undefined), { ...env, DEV_IDENTITY: "admin:alice" }), null);
+  assert.deepEqual(identityFromRequest(req(undefined), { DEV_IDENTITY: "member:bob" }),
+    { role: "member", user: "bob" });
 });
 
-test("authenticates local users and keeps accent preferences separate", async (t) => {
-  const { baseUrl } = await startApp(t, ["alex", "spouse"]);
-  const alexCookie = await signIn(baseUrl, "alex");
+test("serves the page to anyone but keeps journal APIs to personal certificates", async (t) => {
+  resetAuthzMetrics();
+  const { baseUrl } = await startApp(t);
+  const page = await request(baseUrl, "/");
+  const entries = await request(baseUrl, "/api/entries");
+  const device = await request(baseUrl, "/api/me", {}, {
+    "X-Forwarded-Tls-Client-Cert-Info": encodeURIComponent('Subject="CN=device1"')
+  });
+  const metrics = await request(baseUrl, "/metrics");
+
+  assert.equal(page.response.status, 200);
+  assert.match(page.body, /Your journal/);
+  assert.doesNotMatch(page.body, /password/i);
+  assert.equal(entries.response.status, 401);
+  assert.equal(device.response.status, 401);
+  assert.match(metrics.body,
+    /homelab_authz_denied_total\{reason="unauthenticated",action="journal.api",user="",role=""\} 1/);
+});
+
+test("password sign-in is gone", async (t) => {
+  const { baseUrl } = await startApp(t);
+  for (const [method, path] of [["POST", "/api/login"], ["POST", "/api/logout"], ["GET", "/api/setup"]]) {
+    const result = await request(baseUrl, path, { method }, as("alice"));
+    assert.equal(result.response.status, 404, path);
+  }
+});
+
+test("creates each person's journal on first visit and keeps accents separate", async (t) => {
+  const { baseUrl } = await startApp(t);
   const setAccent = await request(baseUrl, "/api/me/accent", {
     method: "PUT",
     body: JSON.stringify({ accent: "teal" })
-  }, alexCookie);
-  const alex = await request(baseUrl, "/api/me", {}, alexCookie);
-  const spouseCookie = await signIn(baseUrl, "spouse");
-  const spouse = await request(baseUrl, "/api/me", {}, spouseCookie);
-  const logout = await request(baseUrl, "/api/logout", { method: "POST" }, alexCookie);
-  const signedOut = await request(baseUrl, "/api/me", {}, alexCookie);
+  }, as("alice", "admin"));
+  const alice = await request(baseUrl, "/api/me", {}, as("alice", "admin"));
+  const bob = await request(baseUrl, "/api/me", {}, as("bob"));
+  const aliceAgain = await request(baseUrl, "/api/me", {}, as("alice", "admin"));
 
   assert.equal(setAccent.response.status, 200);
-  assert.equal(alex.body.user.accent, "teal");
-  assert.equal(spouse.body.user.accent, "violet");
-  assert.equal(logout.body.loggedOut, true);
-  assert.equal(signedOut.response.status, 401);
+  assert.equal(alice.body.user.username, "alice");
+  assert.equal(alice.body.user.role, "admin");
+  assert.equal(alice.body.user.accent, "teal");
+  assert.equal(bob.body.user.role, "member");
+  assert.equal(bob.body.user.accent, "violet");
+  assert.equal(aliceAgain.body.user.id, alice.body.user.id);
 });
 
-test("keeps prompts per user and snapshots them into dated entries", async (t) => {
-  const { baseUrl } = await startApp(t, ["alex", "spouse"]);
-  const alexCookie = await signIn(baseUrl, "alex");
-  const monthlyTemplate = await addTemplate(baseUrl, alexCookie, "monthly", "What did I learn?");
-  await addTemplate(baseUrl, alexCookie, "yearly", "What am I proud of?");
-  const spouseCookie = await signIn(baseUrl, "spouse");
-  const spouseTemplates = await request(baseUrl, "/api/templates", {}, spouseCookie);
-  const missingPrompt = await addEntry(baseUrl, spouseCookie);
-  const created = await addEntry(baseUrl, alexCookie);
+test("keeps prompts per person and snapshots them into dated entries", async (t) => {
+  const { baseUrl } = await startApp(t);
+  const monthlyTemplate = await addTemplate(baseUrl, as("alice"), "monthly", "What did I learn?");
+  await addTemplate(baseUrl, as("alice"), "yearly", "What am I proud of?");
+  const bobTemplates = await request(baseUrl, "/api/templates", {}, as("bob"));
+  const missingPrompt = await addEntry(baseUrl, as("bob"));
+  const created = await addEntry(baseUrl, as("alice"));
   const entryId = created.body.entry.id;
 
-  assert.deepEqual(spouseTemplates.body.templates, []);
+  assert.deepEqual(bobTemplates.body.templates, []);
   assert.equal(missingPrompt.response.status, 400);
   assert.deepEqual(created.body.entry.answers.map((answer) => answer.prompt), ["What did I learn?"]);
 
   const updateTemplate = await request(baseUrl, `/api/templates/${monthlyTemplate.id}`, {
     method: "PUT",
     body: JSON.stringify({ prompt: "What changed?" })
-  }, alexCookie);
+  }, as("alice"));
   const updateAnswer = await request(baseUrl, `/api/entries/${entryId}`, {
     method: "PUT",
     body: JSON.stringify({
       answers: [{ id: created.body.entry.answers[0].id, answer: "I learned to pause." }]
     })
-  }, alexCookie);
-  const saved = await request(baseUrl, `/api/entries?cadence=monthly`, {}, alexCookie);
+  }, as("alice"));
+  const saved = await request(baseUrl, "/api/entries?cadence=monthly", {}, as("alice"));
 
   assert.equal(updateTemplate.response.status, 200);
   assert.equal(updateAnswer.response.status, 200);
@@ -152,86 +155,66 @@ test("keeps prompts per user and snapshots them into dated entries", async (t) =
   assert.equal(saved.body.entries[0].answers[0].answer, "I learned to pause.");
 });
 
-test("isolates entries and rejects access to another user's entry", async (t) => {
-  const { baseUrl } = await startApp(t, ["alex", "spouse"]);
-  const alexCookie = await signIn(baseUrl, "alex");
-  await addTemplate(baseUrl, alexCookie);
-  const created = await addEntry(baseUrl, alexCookie);
-  const spouseCookie = await signIn(baseUrl, "spouse");
+test("isolates entries, even from an admin certificate", async (t) => {
+  const { baseUrl } = await startApp(t);
+  await addTemplate(baseUrl, as("bob"));
+  const created = await addEntry(baseUrl, as("bob"));
 
-  const spouseEntries = await request(baseUrl, "/api/entries", {}, spouseCookie);
-  const privateEntry = await request(baseUrl, `/api/entries/${created.body.entry.id}`, {}, spouseCookie);
-  const unauthorizedDelete = await request(baseUrl, `/api/entries/${created.body.entry.id}`, {
+  const adminEntries = await request(baseUrl, "/api/entries", {}, as("alice", "admin"));
+  const adminUpdate = await request(baseUrl, `/api/entries/${created.body.entry.id}`, {
+    method: "PUT",
+    body: JSON.stringify({ answers: [] })
+  }, as("alice", "admin"));
+  const adminDelete = await request(baseUrl, `/api/entries/${created.body.entry.id}`, {
     method: "DELETE"
-  }, spouseCookie);
+  }, as("alice", "admin"));
+  const bobEntries = await request(baseUrl, "/api/entries", {}, as("bob"));
 
-  assert.deepEqual(spouseEntries.body.entries, []);
-  assert.equal(privateEntry.response.status, 404);
-  assert.equal(unauthorizedDelete.response.status, 404);
-});
-
-test("password reset revokes existing sessions", async (t) => {
-  const { baseUrl, dbPath } = await startApp(t, ["alex"]);
-  const cookie = await signIn(baseUrl, "alex");
-  const database = createDatabase(dbPath);
-  await resetLocalPassword(database, "alex", "a-new-and-unique-secret");
-  database.close();
-
-  const oldSession = await request(baseUrl, "/api/me", {}, cookie);
-  const oldPassword = await request(baseUrl, "/api/login", {
-    method: "POST",
-    body: JSON.stringify({ username: "alex", password: PASSWORD })
-  });
-  const newPassword = await request(baseUrl, "/api/login", {
-    method: "POST",
-    body: JSON.stringify({ username: "alex", password: "a-new-and-unique-secret" })
-  });
-
-  assert.equal(oldSession.response.status, 401);
-  assert.equal(oldPassword.response.status, 401);
-  assert.equal(newPassword.response.status, 200);
+  assert.deepEqual(adminEntries.body.entries, []);
+  assert.equal(adminUpdate.response.status, 404);
+  assert.equal(adminDelete.response.status, 404);
+  assert.equal(bobEntries.body.entries.length, 1);
 });
 
 test("soft deletes, restores, and purges entries after seven days", async (t) => {
-  const { baseUrl, advanceTime } = await startApp(t, ["alex"]);
-  const cookie = await signIn(baseUrl, "alex");
-  await addTemplate(baseUrl, cookie);
-  const created = await addEntry(baseUrl, cookie);
+  const { baseUrl, advanceTime } = await startApp(t);
+  const alice = as("alice");
+  await addTemplate(baseUrl, alice);
+  const created = await addEntry(baseUrl, alice);
   const id = created.body.entry.id;
 
-  const deleted = await request(baseUrl, `/api/entries/${id}`, { method: "DELETE" }, cookie);
-  const trashed = await request(baseUrl, "/api/trash", {}, cookie);
-  const restored = await request(baseUrl, `/api/trash/${id}/restore`, { method: "POST" }, cookie);
+  const deleted = await request(baseUrl, `/api/entries/${id}`, { method: "DELETE" }, alice);
+  const trashed = await request(baseUrl, "/api/trash", {}, alice);
+  const restored = await request(baseUrl, `/api/trash/${id}/restore`, { method: "POST" }, alice);
   assert.equal(deleted.response.status, 200);
   assert.equal(trashed.body.entries.length, 1);
   assert.equal(restored.body.entry.deletedAt, null);
 
-  await request(baseUrl, `/api/entries/${id}`, { method: "DELETE" }, cookie);
+  await request(baseUrl, `/api/entries/${id}`, { method: "DELETE" }, alice);
   advanceTime(7 * DAY_MS);
-  const renewedCookie = await signIn(baseUrl, "alex");
-  const expiredTrash = await request(baseUrl, "/api/trash", {}, renewedCookie);
-  const expiredRestore = await request(baseUrl, `/api/trash/${id}/restore`, { method: "POST" }, renewedCookie);
+  const expiredTrash = await request(baseUrl, "/api/trash", {}, alice);
+  const expiredRestore = await request(baseUrl, `/api/trash/${id}/restore`, { method: "POST" }, alice);
   assert.deepEqual(expiredTrash.body.entries, []);
   assert.equal(expiredRestore.response.status, 404);
 });
 
 test("validates cadence, dates, prompts, and answer ownership", async (t) => {
-  const { baseUrl } = await startApp(t, ["alex"]);
-  const cookie = await signIn(baseUrl, "alex");
-  const noPrompt = await addEntry(baseUrl, cookie, "monthly", "2026-02-01");
+  const { baseUrl } = await startApp(t);
+  const alice = as("alice");
+  const noPrompt = await addEntry(baseUrl, alice, "monthly", "2026-02-01");
   assert.equal(noPrompt.response.status, 400);
-  await addTemplate(baseUrl, cookie);
+  await addTemplate(baseUrl, alice);
 
-  const invalidDate = await addEntry(baseUrl, cookie, "monthly", "2026-02-30");
+  const invalidDate = await addEntry(baseUrl, alice, "monthly", "2026-02-30");
   const invalidCadence = await request(baseUrl, "/api/templates", {
     method: "POST",
     body: JSON.stringify({ cadence: "weekly", prompt: "How was it?" })
-  }, cookie);
-  const created = await addEntry(baseUrl, cookie, "monthly", "2026-02-01");
+  }, alice);
+  const created = await addEntry(baseUrl, alice, "monthly", "2026-02-01");
   const foreignAnswer = await request(baseUrl, `/api/entries/${created.body.entry.id}`, {
     method: "PUT",
     body: JSON.stringify({ answers: [{ id: "another-entry-answer", answer: "private" }] })
-  }, cookie);
+  }, alice);
 
   assert.equal(invalidDate.response.status, 400);
   assert.equal(invalidCadence.response.status, 400);
@@ -239,7 +222,8 @@ test("validates cadence, dates, prompts, and answer ownership", async (t) => {
 });
 
 test("exposes health and database metrics without user labels", async (t) => {
-  const { baseUrl } = await startApp(t, ["alex"]);
+  const { baseUrl } = await startApp(t);
+  await request(baseUrl, "/api/me", {}, as("alice"));
   const health = await request(baseUrl, "/healthz");
   const metrics = await request(baseUrl, "/metrics");
 
@@ -248,5 +232,18 @@ test("exposes health and database metrics without user labels", async (t) => {
   assert.match(metrics.body, /homelab_journal_db_size_bytes [1-9]\d*/);
   assert.match(metrics.body, /homelab_journal_db_wal_size_bytes \d+/);
   assert.match(metrics.body, /homelab_journal_db_query_duration_seconds \d/);
-  assert.doesNotMatch(metrics.body, /alex|spouse/);
+  assert.doesNotMatch(metrics.body, /alice/);
+});
+
+test("with METRICS_PORT, /metrics is only on the metrics server", async (t) => {
+  const { server, baseUrl } = await startApp(t, { IDENTITY_REQUIRED: "true", METRICS_PORT: "9464" });
+  const metricsUrl = await listen(createMetricsServer(server), t);
+  const onAppPort = await request(baseUrl, "/metrics");
+  const onMetricsPort = await request(metricsUrl, "/metrics");
+  const pageOnMetricsPort = await request(metricsUrl, "/");
+
+  assert.equal(onAppPort.response.status, 404);
+  assert.equal(onMetricsPort.response.status, 200);
+  assert.match(onMetricsPort.body, /homelab_journal_db_up 1/);
+  assert.equal(pageOnMetricsPort.response.status, 404);
 });

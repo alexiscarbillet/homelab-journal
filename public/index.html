@@ -24,7 +24,6 @@
             <option value="amber">Amber theme</option>
             <option value="rose">Rose theme</option>
           </select>
-          <button class="button button-quiet" id="logout" type="button">Sign out</button>
         </div>
       </header>
 
@@ -32,19 +31,8 @@
         <section class="login-panel" id="login-panel" hidden>
           <p class="eyebrow">A quiet place to reflect</p>
           <h1>Your journal,<br>your own space.</h1>
-          <p class="intro-copy">Sign in to write privately. Each account has its own entries, prompts, and accent theme.</p>
-          <form id="login-form" class="login-form">
-            <label for="username">Username</label>
-            <input id="username" name="username" autocomplete="username" required>
-            <label for="password">Password</label>
-            <input id="password" name="password" type="password" autocomplete="current-password" required>
-            <p class="form-error" id="login-error" role="alert"></p>
-            <button class="button button-primary" type="submit">Sign in</button>
-          </form>
-          <p class="setup-help" id="setup-help" hidden>
-            No accounts have been created yet. An administrator can add separate
-            accounts with <code>JOURNAL_USER_PASSWORD=&lt;secret&gt; npm run user -- add &lt;username&gt;</code>.
-          </p>
+          <p class="intro-copy">Each person has their own entries, prompts, and accent theme, opened with their personal household certificate.</p>
+          <p class="form-error" id="login-error" role="alert"></p>
         </section>
 
         <section class="journal" id="journal" hidden>

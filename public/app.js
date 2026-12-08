@@ -1,7 +1,5 @@
 const loginPanel = document.querySelector("#login-panel");
-const loginForm = document.querySelector("#login-form");
 const loginError = document.querySelector("#login-error");
-const setupHelp = document.querySelector("#setup-help");
 const journal = document.querySelector("#journal");
 const userTools = document.querySelector("#user-tools");
 const userName = document.querySelector("#user-name");
@@ -50,9 +48,8 @@ async function request(path, options = {}) {
   if (!response.ok) {
     const error = new Error(body?.error ?? `Request failed (${response.status}).`);
     error.status = response.status;
-    if (response.status === 401 && user && path !== "/api/login") {
-      showLogin(false);
-      loginError.textContent = "Your session expired. Please sign in again.";
+    if (response.status === 401) {
+      showLogin(body?.error);
     }
     throw error;
   }
@@ -64,7 +61,9 @@ function setTheme(accent) {
   accentSelect.value = accent;
 }
 
-function showLogin(showSetup) {
+// No personal certificate: the browser sent a device certificate or none (pick the personal one
+// when it asks, or reopen the page).
+function showLogin(message) {
   user = null;
   editingEntryId = null;
   currentTemplates = [];
@@ -77,12 +76,10 @@ function showLogin(showSetup) {
   userTools.hidden = true;
   userName.textContent = "";
   loginPanel.hidden = false;
-  setupHelp.hidden = !showSetup;
-  loginError.textContent = "";
+  loginError.textContent = message || "Open this page with your personal lab certificate.";
 }
 
 async function loadCurrentUser() {
-  const setup = await request("/api/setup");
   try {
     const response = await request("/api/me");
     user = response.user;
@@ -93,8 +90,7 @@ async function loadCurrentUser() {
     setTheme(user.accent);
     await loadJournal();
   } catch (error) {
-    if (error.message.includes("sign in")) {
-      showLogin(setup.accountSetupRequired);
+    if (error.status === 401) {
       return;
     }
     throw error;
@@ -326,34 +322,6 @@ async function loadJournal() {
   }
 }
 
-loginForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  loginError.textContent = "";
-  const formData = new FormData(loginForm);
-  try {
-    await request("/api/login", {
-      method: "POST",
-      body: JSON.stringify({
-        username: formData.get("username"),
-        password: formData.get("password")
-      })
-    });
-    loginForm.reset();
-    await loadCurrentUser();
-  } catch (error) {
-    loginError.textContent = error.message;
-  }
-});
-
-document.querySelector("#logout").addEventListener("click", async () => {
-  try {
-    await request("/api/logout", { method: "POST" });
-    showLogin(false);
-  } catch (error) {
-    pageError.textContent = error.message;
-  }
-});
-
 accentSelect.addEventListener("change", async () => {
   try {
     const result = await request("/api/me/accent", {
@@ -449,6 +417,5 @@ templateForm.addEventListener("submit", async (event) => {
 });
 
 loadCurrentUser().catch((error) => {
-  showLogin(false);
-  loginError.textContent = error.message;
+  showLogin(error.message);
 });
