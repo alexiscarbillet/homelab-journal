@@ -33,6 +33,15 @@ jobs:
         run: npm test
       - name: Build container image
         run: docker build --tag homelab-journal:ci .
+      - name: The image starts and answers
+        run: |
+          docker run --detach --name journal homelab-journal:ci
+          for attempt in $(seq 15); do
+            docker exec journal node -e "fetch('http://127.0.0.1:8080/healthz').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))" && exit 0
+            sleep 2
+          done
+          docker logs journal
+          exit 1
       # Trivy from the release tarball with a pinned SHA-256 (not trivy-action/setup-trivy, whose
       # tags were hijacked in March 2026, GHSA-69fq-xp46-6x23). Upgrade: version + checksums line.
       - name: Install trivy
