@@ -130,7 +130,7 @@ button {
   border-radius: 7px;
   background: var(--paper);
   color: light-dark(#62646c, #bec0c8);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 main {
@@ -150,7 +150,7 @@ main {
 .eyebrow {
   margin: 0 0 9px;
   color: var(--accent);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.13em;
   text-transform: uppercase;
@@ -190,7 +190,7 @@ h1 {
 #create-form label {
   margin-top: 7px;
   color: light-dark(#5e6069, #c0c2cc);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
 }
 
@@ -232,7 +232,7 @@ h1 {
   padding: 0 13px;
   border: 1px solid transparent;
   border-radius: 7px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   transition: background 140ms ease, transform 140ms ease, border-color 140ms ease;
 }
@@ -268,7 +268,7 @@ h1 {
   min-height: 15px;
   margin: 2px 0;
   color: light-dark(#a43c4c, #fea1a9);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .form-error:empty,
@@ -282,7 +282,7 @@ h1 {
   border-radius: 8px;
   background: light-dark(#f6f4fb, #333039);
   color: light-dark(#646371, #bcbbca);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.65;
 }
 
@@ -381,7 +381,7 @@ h1 {
 .form-hint {
   margin: 9px 0 2px;
   color: light-dark(#64646b, #b2b2ba);
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.5;
 }
 
@@ -391,6 +391,8 @@ h1 {
 
 .template-panel summary {
   min-height: 62px;
+  padding: 9px 0;
+  box-sizing: border-box;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -426,13 +428,13 @@ h1 {
 
 .template-panel summary small {
   color: light-dark(#64646c, #b2b2bb);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .summary-count {
   margin-left: auto;
   color: var(--accent);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
 }
 
@@ -445,7 +447,7 @@ h1 {
 
 .template-form input {
   min-height: 36px;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .template-list {
@@ -465,12 +467,12 @@ h1 {
   border: 1px solid light-dark(#eeece7, #46433e);
   border-radius: 7px;
   color: light-dark(#5f6068, #c0c2ca);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .template-item input {
   min-height: 32px;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .template-actions {
@@ -484,7 +486,7 @@ h1 {
   border-radius: 5px;
   background: transparent;
   color: var(--accent-dark);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
 }
 
@@ -499,7 +501,7 @@ h1 {
 .template-empty {
   padding: 5px 0 0;
   color: light-dark(#64646b, #b2b2ba);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .entries-section {
@@ -528,7 +530,7 @@ h1 {
 .entry-count {
   margin: 0 0 3px;
   color: light-dark(#64646c, #b2b2bb);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .entry-list {
@@ -563,7 +565,7 @@ h1 {
 .entry-meta {
   margin: 4px 0 0;
   color: light-dark(#64636c, #b2b1ba);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .entry-actions {
@@ -580,7 +582,7 @@ h1 {
 .answer-block h4 {
   margin: 0 0 6px;
   color: light-dark(#66636d, #b8b5bf);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
   line-height: 1.45;
 }
@@ -604,7 +606,7 @@ h1 {
   gap: 6px;
   padding: 10px 0;
   color: light-dark(#66636d, #b8b5bf);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
 }
 
@@ -654,7 +656,7 @@ h1 {
 .empty-state p {
   margin: 0;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .privacy-note {
@@ -663,7 +665,7 @@ h1 {
   border-radius: 7px;
   background: light-dark(rgb(255 254 250 / 65%), rgb(38 37 31 / 65%));
   color: light-dark(#64636d, #b2b1bb);
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.6;
   text-align: center;
 }
@@ -672,7 +674,7 @@ h1 {
   padding: 28px 0 22px;
   color: light-dark(#65636a, #b3b1b8);
   font-family: Georgia, "Times New Roman", serif;
-  font-size: 11px;
+  font-size: 12px;
   font-style: italic;
   text-align: center;
 }
