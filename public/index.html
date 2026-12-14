@@ -3,7 +3,12 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#f5f4f1">
+    <meta name="theme-color" content="#f5f4f1" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#171612" media="(prefers-color-scheme: dark)">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <!-- use-credentials: without it the browser asks for this file without the lab certificate. -->
+    <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
     <title>Journal | Homelab</title>
     <link rel="stylesheet" href="/styles.css">
     <script type="module" src="/app.js"></script>
@@ -11,10 +16,15 @@
   <body>
     <div class="page-shell">
       <header class="site-header">
-        <a class="brand" href="/" aria-label="Homelab Journal">
-          <span class="brand-icon" aria-hidden="true">J</span>
-          <span>homelab <strong>journal</strong></span>
-        </a>
+        <div class="brand-group">
+          <a class="home-link" href="https://home.lab.internal/" aria-label="Homepage, all apps" title="All apps">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8M5 9.5V20h5v-6h4v6h5V9.5"/></svg>
+          </a>
+          <a class="brand" href="/" aria-label="Homelab Journal">
+            <span class="brand-icon" aria-hidden="true">J</span>
+            <span>homelab <strong>journal</strong></span>
+          </a>
+        </div>
         <div class="user-tools" id="user-tools" hidden>
           <span class="user-name" id="user-name"></span>
           <label class="sr-only" for="accent-select">Journal accent</label>

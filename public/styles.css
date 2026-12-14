@@ -1,39 +1,39 @@
 :root {
-  color-scheme: light;
+  color-scheme: light dark;
   font-family: "Segoe UI", "Helvetica Neue", sans-serif;
-  color: #292b34;
-  background: #f5f4f1;
+  color: light-dark(#292b34, #dfe2ee);
+  background: light-dark(#f5f4f1, #171612);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
-  --accent: #7664c8;
-  --accent-dark: #5d4bab;
-  --accent-soft: #eeeafb;
-  --accent-line: #dcd6f3;
-  --ink: #292b34;
-  --muted: #777a84;
-  --line: #e6e3de;
-  --paper: #fffefa;
+  --accent: light-dark(#6451b3, #b4a9fe);
+  --accent-dark: light-dark(#5d4bab, #c0bbfd);
+  --accent-soft: light-dark(#eeeafb, #332e40);
+  --accent-line: light-dark(#dcd6f3, #453f58);
+  --ink: light-dark(#292b34, #dfe2ee);
+  --muted: light-dark(#61646e, #b1b4be);
+  --line: light-dark(#e6e3de, #47433e);
+  --paper: light-dark(#fffefa, #26251f);
 }
 
 :root[data-accent="teal"] {
-  --accent: #318b82;
-  --accent-dark: #267269;
-  --accent-soft: #e5f4f1;
-  --accent-line: #cbe8e2;
+  --accent: light-dark(#0f746c, #74c5bb);
+  --accent-dark: light-dark(#267269, #8bd0c6);
+  --accent-soft: light-dark(#e5f4f1, #243633);
+  --accent-line: light-dark(#cbe8e2, #2e4a45);
 }
 
 :root[data-accent="amber"] {
-  --accent: #b7792d;
-  --accent-dark: #925b1f;
-  --accent-soft: #fbf0dd;
-  --accent-line: #f1dfbd;
+  --accent: light-dark(#8d5706, #e2a560);
+  --accent-dark: light-dark(#925b1f, #eab07a);
+  --accent-soft: light-dark(#fbf0dd, #3c301a);
+  --accent-line: light-dark(#f1dfbd, #4f4227);
 }
 
 :root[data-accent="rose"] {
-  --accent: #b65f77;
-  --accent-dark: #93465c;
-  --accent-soft: #faeaf0;
-  --accent-line: #f0d1dc;
+  --accent: light-dark(#99455d, #ed95ab);
+  --accent-dark: light-dark(#93465c, #f9a6ba);
+  --accent-soft: light-dark(#faeaf0, #3d2c33);
+  --accent-line: light-dark(#f0d1dc, #553b45);
 }
 
 * {
@@ -44,8 +44,8 @@ body {
   min-width: 320px;
   margin: 0;
   background:
-    radial-gradient(ellipse at 82% 0%, rgb(225 217 245 / 38%), transparent 30rem),
-    #f5f4f1;
+    radial-gradient(ellipse at 82% 0%, light-dark(rgb(225 217 245 / 38%), rgb(23 21 28 / 38%)), transparent 30rem),
+    light-dark(#f5f4f1, #171612);
 }
 
 button,
@@ -117,7 +117,7 @@ button {
 }
 
 .user-name {
-  color: #5f6068;
+  color: light-dark(#5f6068, #c0c2ca);
   font-size: 12px;
   font-weight: 600;
 }
@@ -129,7 +129,7 @@ button {
   border: 1px solid var(--line);
   border-radius: 7px;
   background: var(--paper);
-  color: #62646c;
+  color: light-dark(#62646c, #bec0c8);
   font-size: 11px;
 }
 
@@ -144,7 +144,7 @@ main {
   border: 1px solid var(--line);
   border-radius: 15px;
   background: var(--paper);
-  box-shadow: 0 18px 48px rgb(52 48 73 / 7%);
+  box-shadow: 0 18px 48px light-dark(rgb(52 48 73 / 7%), rgb(0 0 0 / 42%));
 }
 
 .eyebrow {
@@ -189,7 +189,7 @@ h1 {
 .login-form label,
 #create-form label {
   margin-top: 7px;
-  color: #5e6069;
+  color: light-dark(#5e6069, #c0c2cc);
   font-size: 11px;
   font-weight: 700;
 }
@@ -204,7 +204,7 @@ h1 {
   padding: 9px 11px;
   border: 1px solid var(--line);
   border-radius: 7px;
-  background: #fff;
+  background: light-dark(#fff, #26241f);
   color: var(--ink);
   outline: none;
 }
@@ -243,7 +243,7 @@ h1 {
 
 .button-primary {
   background: var(--accent);
-  color: #fff;
+  color: light-dark(#fff, #18161c);
 }
 
 .button-primary:hover {
@@ -253,7 +253,7 @@ h1 {
 .button-quiet {
   border-color: var(--line);
   background: var(--paper);
-  color: #62646c;
+  color: light-dark(#62646c, #bec0c8);
 }
 
 .button-quiet:hover,
@@ -267,7 +267,7 @@ h1 {
 .page-error {
   min-height: 15px;
   margin: 2px 0;
-  color: #a63e4e;
+  color: light-dark(#a43c4c, #fea1a9);
   font-size: 11px;
 }
 
@@ -280,8 +280,8 @@ h1 {
   margin: 20px 0 0;
   padding: 12px;
   border-radius: 8px;
-  background: #f6f4fb;
-  color: #696876;
+  background: light-dark(#f6f4fb, #333039);
+  color: light-dark(#646371, #bcbbca);
   font-size: 11px;
   line-height: 1.65;
 }
@@ -317,7 +317,7 @@ h1 {
   border: 1px solid transparent;
   border-radius: 7px;
   background: transparent;
-  color: #777982;
+  color: light-dark(#62646d, #b2b4bd);
   font-size: 12px;
   font-weight: 600;
 }
@@ -326,7 +326,7 @@ h1 {
   border-color: var(--accent-line);
   background: var(--paper);
   color: var(--accent-dark);
-  box-shadow: 0 2px 7px rgb(52 48 73 / 4%);
+  box-shadow: 0 2px 7px light-dark(rgb(52 48 73 / 4%), rgb(0 0 0 / 24%));
 }
 
 .panel {
@@ -360,12 +360,12 @@ h1 {
   border: 0;
   border-radius: 7px;
   background: transparent;
-  color: #777982;
+  color: light-dark(#62646d, #b2b4bd);
   font-size: 21px;
 }
 
 .icon-button:hover {
-  background: #f2f0ec;
+  background: light-dark(#f2f0ec, #34312b);
 }
 
 #create-form {
@@ -380,7 +380,7 @@ h1 {
 
 .form-hint {
   margin: 9px 0 2px;
-  color: #85858d;
+  color: light-dark(#64646b, #b2b2ba);
   font-size: 10px;
   line-height: 1.5;
 }
@@ -420,12 +420,12 @@ h1 {
 
 .template-panel summary strong {
   margin-bottom: 3px;
-  color: #41424b;
+  color: light-dark(#41424b, #d2d3de);
   font-size: 12px;
 }
 
 .template-panel summary small {
-  color: #898992;
+  color: light-dark(#64646c, #b2b2bb);
   font-size: 10px;
 }
 
@@ -462,9 +462,9 @@ h1 {
   align-items: center;
   gap: 8px;
   padding: 9px 10px;
-  border: 1px solid #eeece7;
+  border: 1px solid light-dark(#eeece7, #46433e);
   border-radius: 7px;
-  color: #5f6068;
+  color: light-dark(#5f6068, #c0c2ca);
   font-size: 11px;
 }
 
@@ -493,12 +493,12 @@ h1 {
 }
 
 .text-button-danger {
-  color: #9f4d5a;
+  color: light-dark(#984754, #f8a1ab);
 }
 
 .template-empty {
   padding: 5px 0 0;
-  color: #85858d;
+  color: light-dark(#64646b, #b2b2ba);
   font-size: 10px;
 }
 
@@ -527,7 +527,7 @@ h1 {
 
 .entry-count {
   margin: 0 0 3px;
-  color: #898992;
+  color: light-dark(#64646c, #b2b2bb);
   font-size: 10px;
 }
 
@@ -542,7 +542,7 @@ h1 {
   border-left: 3px solid var(--accent);
   border-radius: 9px;
   background: var(--paper);
-  box-shadow: 0 4px 14px rgb(52 48 73 / 3%);
+  box-shadow: 0 4px 14px light-dark(rgb(52 48 73 / 3%), rgb(0 0 0 / 18%));
 }
 
 .entry-heading {
@@ -562,7 +562,7 @@ h1 {
 
 .entry-meta {
   margin: 4px 0 0;
-  color: #92919a;
+  color: light-dark(#64636c, #b2b1ba);
   font-size: 10px;
 }
 
@@ -574,12 +574,12 @@ h1 {
 
 .answer-block {
   padding: 12px 0;
-  border-top: 1px solid #efede8;
+  border-top: 1px solid light-dark(#efede8, #46433e);
 }
 
 .answer-block h4 {
   margin: 0 0 6px;
-  color: #77747e;
+  color: light-dark(#66636d, #b8b5bf);
   font-size: 10px;
   font-weight: 700;
   line-height: 1.45;
@@ -587,7 +587,7 @@ h1 {
 
 .answer-block p {
   margin: 0;
-  color: #3e4048;
+  color: light-dark(#3e4048, #d2d5de);
   font-size: 12px;
   line-height: 1.7;
   overflow-wrap: anywhere;
@@ -595,7 +595,7 @@ h1 {
 }
 
 .answer-empty {
-  color: #a09ea6 !important;
+  color: light-dark(#65636b, #b3b1b9) !important;
   font-style: italic;
 }
 
@@ -603,7 +603,7 @@ h1 {
   display: grid;
   gap: 6px;
   padding: 10px 0;
-  color: #77747e;
+  color: light-dark(#66636d, #b8b5bf);
   font-size: 10px;
   font-weight: 700;
 }
@@ -624,8 +624,8 @@ h1 {
 }
 
 .entry-trash {
-  border-left-color: #b8b2ae;
-  background: #f7f6f4;
+  border-left-color: light-dark(#b8b2ae, #a39d99);
+  background: light-dark(#f7f6f4, #33312d);
 }
 
 .empty-state {
@@ -661,8 +661,8 @@ h1 {
   margin: 34px 0 0;
   padding: 12px 14px;
   border-radius: 7px;
-  background: rgb(255 254 250 / 65%);
-  color: #898892;
+  background: light-dark(rgb(255 254 250 / 65%), rgb(38 37 31 / 65%));
+  color: light-dark(#64636d, #b2b1bb);
   font-size: 10px;
   line-height: 1.6;
   text-align: center;
@@ -670,7 +670,7 @@ h1 {
 
 .site-footer {
   padding: 28px 0 22px;
-  color: #99979e;
+  color: light-dark(#65636a, #b3b1b8);
   font-family: Georgia, "Times New Roman", serif;
   font-size: 11px;
   font-style: italic;
@@ -755,3 +755,18 @@ h1 {
     justify-self: end;
   }
 }
+
+/* Link back to the homepage, the same in every app. */
+.brand-group { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.home-link {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  margin-left: -10px;
+  border-radius: 10px;
+  color: inherit;
+  opacity: .7;
+}
+.home-link:hover, .home-link:focus-visible { opacity: 1; background: rgb(128 128 128 / 18%); }

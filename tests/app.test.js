@@ -260,3 +260,17 @@ test("with METRICS_PORT, /metrics is only on the metrics server", async (t) => {
   assert.match(onMetricsPort.body, /homelab_journal_db_up 1/);
   assert.equal(pageOnMetricsPort.response.status, 404);
 });
+
+test("the page can be installed: its icon, manifest and images resolve", async (t) => {
+  const { baseUrl: base } = await startApp(t);
+  const page = await (await fetch(`${base}/`)).text();
+  const linked = [...page.matchAll(/<link rel="(?:icon|apple-touch-icon|manifest)" href="([^"]+)"/g)].map((match) => match[1]);
+  assert.equal(linked.length, 3);
+  const manifest = await (await fetch(`${base}/manifest.webmanifest`)).json();
+  for (const path of [...linked, ...manifest.icons.map((icon) => icon.src)]) {
+    const response = await fetch(`${base}${path}`);
+    assert.equal(response.status, 200, path);
+    assert.match(response.headers.get("content-type"), /^(image\/|application\/manifest\+json)/, path);
+    await response.arrayBuffer();
+  }
+});
