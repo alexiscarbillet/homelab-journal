@@ -772,3 +772,19 @@ h1 {
   opacity: .7;
 }
 .home-link:hover, .home-link:focus-visible { opacity: 1; background: rgb(128 128 128 / 18%); }
+
+/* The name button, the switch between the two journals, the names dialog and editable questions. */
+.name-button { white-space: nowrap; padding: 5px 8px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: light-dark(#5f6068, #c0c2ca); font-size: 12px; font-weight: 600; }
+.name-button:not(:disabled):hover, .name-button:focus-visible { border-color: var(--line); color: var(--accent-dark); }
+.name-button:disabled { cursor: default; }
+.person-tabs { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 14px; }
+.names-dialog { width: min(92vw, 360px); padding: 20px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); color: var(--ink); }
+.names-dialog::backdrop { background: rgb(0 0 0 / 35%); }
+.names-dialog h2 { margin: 0 0 12px; font-size: 18px; }
+.name-fields { display: grid; gap: 10px; }
+.name-fields label { display: grid; gap: 5px; color: var(--muted); font-size: 12px; font-weight: 700; }
+.name-fields input, .question-input { width: 100%; min-height: 36px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 7px; background: light-dark(#fff, #26241f); color: var(--ink); }
+.name-fields input:focus, .question-input:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 15%, transparent); }
+.names-dialog .panel-actions { justify-content: flex-end; margin-top: 14px; }
+.question-row { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px; }
+.question-input { font-size: 12px; font-weight: 700; }

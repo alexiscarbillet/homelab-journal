@@ -26,7 +26,7 @@
           </a>
         </div>
         <div class="user-tools" id="user-tools" hidden>
-          <span class="user-name" id="user-name"></span>
+          <button class="name-button" id="user-name" type="button" title="Change the names"></button>
           <label class="sr-only" for="accent-select">Journal accent</label>
           <select id="accent-select" aria-label="Journal accent">
             <option value="violet">Violet theme</option>
@@ -50,6 +50,7 @@
             <p class="eyebrow">A little time for yourself</p>
             <h1 id="page-title">Your journal</h1>
             <p class="intro-copy">Capture the moments, lessons, and hopes that make up your story.</p>
+            <div class="person-tabs" id="person-tabs" role="group" aria-label="Whose journal" hidden></div>
           </section>
 
           <nav class="journal-toolbar" aria-label="Journal view">
@@ -89,7 +90,7 @@
             <summary>
               <span>
                 <strong id="template-heading">Monthly prompts</strong>
-                <small>Customize the questions used for new entries. Existing entries keep their original prompts.</small>
+                <small>The questions new entries start with. Each entry's questions can then be changed on their own, so one month or year can ask different ones.</small>
               </span>
               <span class="summary-count" id="template-count"></span>
             </summary>
@@ -118,9 +119,20 @@
               <p id="empty-copy">Add a prompt, then create an entry whenever you’re ready.</p>
             </div>
           </section>
-          <p class="privacy-note">Journal answers are private to your account and are never included in application logs or metric labels.</p>
+          <p class="privacy-note" id="privacy-note">Journal answers are private to your account and are never included in application logs or metric labels.</p>
         </section>
       </main>
+      <dialog class="names-dialog" id="names" aria-labelledby="names-heading">
+        <form id="names-form" autocomplete="off">
+          <h2 id="names-heading">Names</h2>
+          <div class="name-fields" id="name-fields"></div>
+          <p class="form-error" id="name-error" role="alert"></p>
+          <div class="panel-actions">
+            <button class="button button-quiet" id="names-cancel" type="button">Cancel</button>
+            <button class="button button-primary" type="submit">Save</button>
+          </div>
+        </form>
+      </dialog>
       <footer class="site-footer">Small reflections add up to a life well noticed.</footer>
     </div>
   </body>

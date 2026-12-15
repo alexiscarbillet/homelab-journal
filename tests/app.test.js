@@ -142,12 +142,13 @@ test("keeps prompts per person and snapshots them into dated entries", async (t)
   const monthlyTemplate = await addTemplate(baseUrl, as("alice"), "monthly", "What did I learn?");
   await addTemplate(baseUrl, as("alice"), "yearly", "What am I proud of?");
   const bobTemplates = await request(baseUrl, "/api/templates", {}, as("bob"));
-  const missingPrompt = await addEntry(baseUrl, as("bob"));
+  const withoutPrompts = await addEntry(baseUrl, as("bob"));
   const created = await addEntry(baseUrl, as("alice"));
   const entryId = created.body.entry.id;
 
   assert.deepEqual(bobTemplates.body.templates, []);
-  assert.equal(missingPrompt.response.status, 400);
+  assert.equal(withoutPrompts.response.status, 201);
+  assert.deepEqual(withoutPrompts.body.entry.answers, []);
   assert.deepEqual(created.body.entry.answers.map((answer) => answer.prompt), ["What did I learn?"]);
 
   const updateTemplate = await request(baseUrl, `/api/templates/${monthlyTemplate.id}`, {
@@ -214,8 +215,6 @@ test("soft deletes, restores, and purges entries after seven days", async (t) =>
 test("validates cadence, dates, prompts, and answer ownership", async (t) => {
   const { baseUrl } = await startApp(t);
   const alice = as("alice");
-  const noPrompt = await addEntry(baseUrl, alice, "monthly", "2026-02-01");
-  assert.equal(noPrompt.response.status, 400);
   await addTemplate(baseUrl, alice);
 
   const invalidDate = await addEntry(baseUrl, alice, "monthly", "2026-02-30");
@@ -232,6 +231,125 @@ test("validates cadence, dates, prompts, and answer ownership", async (t) => {
   assert.equal(invalidDate.response.status, 400);
   assert.equal(invalidCadence.response.status, 400);
   assert.equal(foreignAnswer.response.status, 400);
+});
+
+test("deletes an entry for good from the trash, and only from the trash", async (t) => {
+  const { baseUrl } = await startApp(t);
+  const alice = as("alice");
+  await addTemplate(baseUrl, alice);
+  const created = await addEntry(baseUrl, alice);
+  const id = created.body.entry.id;
+
+  const notInTrash = await request(baseUrl, `/api/trash/${id}`, { method: "DELETE" }, alice);
+  await request(baseUrl, `/api/entries/${id}`, { method: "DELETE" }, alice);
+  const otherPerson = await request(baseUrl, `/api/trash/${id}`, { method: "DELETE" }, as("bob"));
+  const deleted = await request(baseUrl, `/api/trash/${id}`, { method: "DELETE" }, alice);
+  const trash = await request(baseUrl, "/api/trash", {}, alice);
+  const restore = await request(baseUrl, `/api/trash/${id}/restore`, { method: "POST" }, alice);
+  const again = await addEntry(baseUrl, alice);
+
+  assert.equal(notInTrash.response.status, 404);
+  assert.equal(otherPerson.response.status, 404);
+  assert.equal(deleted.response.status, 200);
+  assert.deepEqual(trash.body.entries, []);
+  assert.equal(restore.response.status, 404);
+  assert.equal(again.response.status, 201, "the period is free again");
+});
+
+test("each entry's questions can change without touching the prompts or other entries", async (t) => {
+  const { baseUrl } = await startApp(t);
+  const alice = as("alice");
+  await addTemplate(baseUrl, alice, "monthly", "What mattered?");
+  await addTemplate(baseUrl, alice, "monthly", "What did I learn?");
+  const january = (await addEntry(baseUrl, alice, "monthly", "2026-01-01")).body.entry;
+  const [mattered, learned] = january.answers;
+
+  const updated = await request(baseUrl, `/api/entries/${january.id}`, {
+    method: "PUT",
+    body: JSON.stringify({ answers: [
+      { prompt: "What did the snow bring?", answer: "Quiet." },
+      { id: learned.id, prompt: "What did I learn in January?", answer: "Patience." }
+    ] })
+  }, alice);
+  const emptyQuestion = await request(baseUrl, `/api/entries/${january.id}`, {
+    method: "PUT",
+    body: JSON.stringify({ answers: [{ prompt: "  ", answer: "" }] })
+  }, alice);
+  const february = (await addEntry(baseUrl, alice, "monthly", "2026-02-01")).body.entry;
+  const templates = await request(baseUrl, "/api/templates?cadence=monthly", {}, alice);
+
+  assert.equal(updated.response.status, 200);
+  assert.deepEqual(updated.body.entry.answers.map(({ prompt, answer }) => [prompt, answer]), [
+    ["What did the snow bring?", "Quiet."],
+    ["What did I learn in January?", "Patience."]
+  ]);
+  assert.ok(!updated.body.entry.answers.some(({ id }) => id === mattered.id), "the left-out question is removed");
+  assert.equal(emptyQuestion.response.status, 400);
+  assert.deepEqual(february.answers.map(({ prompt }) => prompt), ["What mattered?", "What did I learn?"]);
+  assert.deepEqual(templates.body.templates.map(({ prompt }) => prompt), ["What mattered?", "What did I learn?"]);
+});
+
+test("user1 writes in both journals, user2 only in their own; names are editable", async (t) => {
+  resetAuthzMetrics();
+  const { baseUrl } = await startApp(t, { IDENTITY_REQUIRED: "true", PEOPLE: "alice,bob" });
+  const alice = as("alice", "admin");
+  const bob = as("bob");
+
+  const aliceMe = await request(baseUrl, "/api/me", {}, alice);
+  const bobMe = await request(baseUrl, "/api/me", {}, bob);
+  const carolMe = await request(baseUrl, "/api/me", {}, as("carol"));
+  assert.equal(aliceMe.body.user.person, "user1");
+  assert.deepEqual(aliceMe.body.writableFor, ["user1", "user2"]);
+  assert.equal(bobMe.body.user.person, "user2");
+  assert.deepEqual(bobMe.body.writableFor, ["user2"]);
+  assert.equal(carolMe.body.user.person, null);
+  assert.deepEqual(carolMe.body.writableFor, []);
+  assert.deepEqual(aliceMe.body.people, [{ id: "user1", name: "User 1" }, { id: "user2", name: "User 2" }]);
+
+  // user1 writes bob's journal: prompts, an entry and its answer, all in bob's journal.
+  await addTemplate(baseUrl, alice, "yearly", "Best moment?");
+  const forBob = await request(baseUrl, "/api/templates?for=user2", {
+    method: "POST",
+    body: JSON.stringify({ cadence: "yearly", prompt: "What made you laugh?" })
+  }, alice);
+  const entry = await request(baseUrl, "/api/entries?for=user2", {
+    method: "POST",
+    body: JSON.stringify({ cadence: "yearly", periodStart: "2026-01-01" })
+  }, alice);
+  const answered = await request(baseUrl, `/api/entries/${entry.body.entry.id}?for=user2`, {
+    method: "PUT",
+    body: JSON.stringify({ answers: [{ id: entry.body.entry.answers[0].id, answer: "The trip." }] })
+  }, alice);
+  const bobEntries = await request(baseUrl, "/api/entries", {}, bob);
+  const aliceEntries = await request(baseUrl, "/api/entries", {}, alice);
+  assert.equal(forBob.response.status, 201);
+  assert.deepEqual(entry.body.entry.answers.map(({ prompt }) => prompt), ["What made you laugh?"]);
+  assert.equal(answered.response.status, 200);
+  assert.equal(bobEntries.body.entries[0].answers[0].answer, "The trip.");
+  assert.deepEqual(aliceEntries.body.entries, []);
+
+  // user2 and anybody else stay out of user1's journal.
+  const bobReads = await request(baseUrl, "/api/entries?for=user1", {}, bob);
+  const carolReads = await request(baseUrl, "/api/entries?for=user2", {}, as("carol"));
+  const unknown = await request(baseUrl, "/api/entries?for=user3", {}, alice);
+  assert.equal(bobReads.response.status, 403);
+  assert.equal(carolReads.response.status, 403);
+  assert.equal(unknown.response.status, 400);
+
+  // Names: each their own, user1 both; nobody else.
+  const rename = (who, person, name) => request(baseUrl, `/api/people/${person}`, {
+    method: "PUT", body: JSON.stringify({ name })
+  }, who);
+  assert.equal((await rename(bob, "user2", "Robin")).response.status, 200);
+  assert.equal((await rename(bob, "user1", "Nope")).response.status, 403);
+  assert.equal((await rename(as("carol"), "user2", "Nope")).response.status, 403);
+  assert.equal((await rename(alice, "user1", "<b>")).response.status, 400);
+  const renamed = await rename(alice, "user2", "  Robin   B  ");
+  assert.deepEqual(renamed.body.people, [{ id: "user1", name: "User 1" }, { id: "user2", name: "Robin B" }]);
+
+  const metrics = await request(baseUrl, "/metrics");
+  assert.match(metrics.body, /homelab_authz_denied_total\{reason="forbidden",action="journal.other",user="bob",role="member"\} 1/);
+  assert.match(metrics.body, /homelab_authz_denied_total\{reason="forbidden",action="person.rename",user="bob",role="member"\} 1/);
 });
 
 test("exposes health and database metrics without user labels", async (t) => {

@@ -2,6 +2,9 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
+// The two people of the household (PEOPLE in the environment links their certificates to them).
+export const PEOPLE = ["user1", "user2"];
+
 export function defaultDatabasePath() {
   return process.env.DB_PATH || join(process.cwd(), "data", "journal.sqlite");
 }
@@ -59,6 +62,13 @@ export function createDatabase(dbPath = defaultDatabasePath()) {
       position INTEGER NOT NULL CHECK(position >= 0)
     ) STRICT;
 
+    -- The names shown for user1 and user2, chosen in the app (no real names in the code).
+    CREATE TABLE IF NOT EXISTS people (
+      id TEXT PRIMARY KEY CHECK (id IN ('user1', 'user2')),
+      name TEXT NOT NULL
+    ) STRICT;
+    INSERT OR IGNORE INTO people (id, name) VALUES ('user1', 'User 1'), ('user2', 'User 2');
+
     CREATE INDEX IF NOT EXISTS templates_owner_idx
       ON prompt_templates(user_id, cadence, position);
     CREATE INDEX IF NOT EXISTS entries_owner_idx
@@ -68,4 +78,12 @@ export function createDatabase(dbPath = defaultDatabasePath()) {
       ON entry_answers(entry_id, position);
   `);
   return database;
+}
+
+export function listPeople(database) {
+  return database.prepare("SELECT id, name FROM people ORDER BY id").all();
+}
+
+export function renamePerson(database, id, name) {
+  database.prepare("UPDATE people SET name = ? WHERE id = ?").run(name, id);
 }

@@ -6,13 +6,18 @@ recoverable entries.
 ## Features
 
 - One private journal per person, signed in by their household client certificate
-  (no passwords): each person can only view and change their own journal.
-- Create monthly and yearly entries from that user's cadence-specific prompt
-  templates. Entries keep a snapshot of the prompts used when they were
-  created.
+  (no passwords). `PEOPLE` names the certificates of user1 and user2, in that
+  order: user1 can also open and write user2's journal (they write for both);
+  user2, and anybody not in `PEOPLE`, only their own.
+- Names: user1 and user2 are shown with names chosen in the app. Each person
+  changes their own; user1 can change both.
+- Create monthly and yearly entries. A new entry starts with that journal's
+  prompts for the cadence (or empty); its questions can then be changed,
+  removed or added in that entry only, so one month or year can ask different
+  questions from another.
 - Edit answers and choose a personal accent theme.
-- Move entries to trash, restore them during the seven-day retention window,
-  then permanently purge expired entries.
+- Move entries to trash, restore them during the seven-day retention window or
+  delete them for good; expired entries are purged.
 - Store data in SQLite with write-ahead logging.
 
 ## Run locally
@@ -26,6 +31,7 @@ is created on their first visit. Locally, pretend to be someone instead:
 
 ```sh
 DEV_IDENTITY=member:alice npm start
+DEV_IDENTITY=admin:alice PEOPLE=alice,bob npm start   # alice is user1: both journals
 ```
 
 Open [http://localhost:8080](http://localhost:8080). The default database is
@@ -45,14 +51,20 @@ its in-toto provenance are part of the remaining deployment work.
   aggregate entry/trash counts and database availability, size, WAL size, and
   query duration without user labels, plus `homelab_authz_denied_total`
   (API calls without a personal certificate).
-- `GET /api/me` returns the signed-in person. Journal APIs require a personal
-  certificate (401 otherwise).
+- `GET /api/me` returns the signed-in person (`person`: user1, user2 or null),
+  both names (`people`) and the journals they may write (`writableFor`).
+  Journal APIs require a personal certificate (401 otherwise).
+- `PUT /api/people/:id` (`{ "name": ... }`) renames user1 or user2.
+- Every journal API below works on the signed-in person's journal, or with
+  `?for=user2` on user2's for user1 (403 for anybody else).
 - `GET/POST /api/templates`, `PUT/DELETE /api/templates/:id` manage the
-  signed-in user's monthly and yearly prompts.
-- `GET/POST /api/entries`, `PUT/DELETE /api/entries/:id` list and manage that
-  user's dated entries.
-- `GET /api/trash` and `POST /api/trash/:id/restore` manage recoverable
-  entries.
+  monthly and yearly prompts.
+- `GET/POST /api/entries`, `PUT/DELETE /api/entries/:id` list and manage the
+  dated entries. `PUT` takes the entry's whole list of questions in order
+  (`{ id, prompt?, answer }` for a saved one, `{ prompt, answer }` for a new
+  one); questions left out are removed from that entry.
+- `GET /api/trash`, `POST /api/trash/:id/restore` and `DELETE /api/trash/:id`
+  (for good) manage deleted entries.
 
 The container runs as UID/GID `1000:1000`, listens on port `8080`, and stores
 the database under `/data`. Mount persistent storage at `/data`. Only Traefik

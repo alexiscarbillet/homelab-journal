@@ -5,13 +5,14 @@ import { gzipSync } from "node:zlib";
 import { dirname, join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
-import { createDatabase, defaultDatabasePath } from "./database.js";
-import { authzMetrics, identityFromRequest, recordDenied } from "./identity.js";
+import { createDatabase, defaultDatabasePath, listPeople, PEOPLE, renamePerson } from "./database.js";
+import { authzMetrics, identityFromRequest, recordDenied, userList } from "./identity.js";
 
 const RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_BODY_BYTES = 1024 * 1024;
 const MAX_PROMPT_TEMPLATES = 30;
 const MAX_ANSWER_LENGTH = 20000;
+const MAX_NAME_LENGTH = 40;
 const CADENCES = new Set(["monthly", "yearly"]);
 const ACCENTS = new Set(["violet", "teal", "amber", "rose"]);
 const PUBLIC_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../public");
@@ -106,7 +107,8 @@ function sendStatic(response, pathname, request) {
 
 // Certificate sign-in (src/identity.js, homelab-docs app-identity.md): the person is the
 // certificate's CN. Their user row (entries, prompts, accent) is created on the first visit.
-// Each person sees only their own journal; the role (admin or member) changes nothing here.
+// Each person sees only their own journal, except that user1 (PEOPLE) can also open and write
+// user2's; the role (admin or member) changes nothing here.
 // password_hash stays from the password era (NOT NULL in existing databases): never checked.
 function userFor(database, identity, clock) {
   database.prepare(`
@@ -127,7 +129,28 @@ function requireUser(database, request, clock, env, action) {
     });
     throw new HttpError(401, "Open this page with your personal lab certificate.");
   }
-  return { ...userFor(database, identity, clock), role: identity.role };
+  return { ...userFor(database, identity, clock), role: identity.role, identity };
+}
+
+function forbid(identity, action, pathname, message) {
+  recordDenied({ reason: "forbidden", action, identity, path: pathname });
+  throw new HttpError(403, message);
+}
+
+function nameInput(value) {
+  const name = typeof value === "string" ? value.normalize("NFC").replace(/\s+/g, " ").trim() : "";
+  if (name.length < 1 || name.length > MAX_NAME_LENGTH || /[\p{Cc}\p{Cf}<>]/u.test(name)) {
+    throw new HttpError(400, `Choose a name of 1 to ${MAX_NAME_LENGTH} characters, without < or >.`);
+  }
+  return name;
+}
+
+function questionText(value) {
+  const prompt = typeof value === "string" ? value.trim() : "";
+  if (prompt.length === 0 || prompt.length > 300) {
+    throw new HttpError(400, "Each question must be between 1 and 300 characters.");
+  }
+  return prompt;
 }
 
 function validCadence(value) {
@@ -411,6 +434,31 @@ export function createApp({
   const separateMetrics = Boolean(env.METRICS_PORT);
   purgeExpiredEntries(database, clock);
 
+  // PEOPLE: the certificate names of user1 and user2, in that order ("alice,bob"). Anybody else
+  // keeps a private journal of their own and has no name in the app.
+  const usernames = [...userList(env.PEOPLE)].slice(0, PEOPLE.length);
+  const personOf = (username) => PEOPLE[usernames.indexOf(username)] ?? null;
+  // The journals a person may open and write: user1 writes for both, everybody else for themselves.
+  const writableFor = (person) => person === "user1"
+    ? PEOPLE.filter((_, index) => usernames[index])
+    : person ? [person] : [];
+
+  // Whose journal a request reads or changes: the signed-in person's own, or with ?for=user2 the
+  // other person's, which only user1 may open.
+  function ownerOf(user, url) {
+    const target = url.searchParams.get("for");
+    if (!target || target === user.person) {
+      return user;
+    }
+    if (!PEOPLE.includes(target)) {
+      throw new HttpError(400, "Unknown person.");
+    }
+    if (!writableFor(user.person).includes(target)) {
+      forbid(user.identity, "journal.other", url.pathname, "This journal is private to its person.");
+    }
+    return userFor(database, { user: usernames[PEOPLE.indexOf(target)] }, clock);
+  }
+
   const server = createServer(async (request, response) => {
     try {
       const url = new URL(request.url, "http://localhost");
@@ -425,8 +473,11 @@ export function createApp({
       }
       if (request.method === "GET" && pathname === "/api/me") {
         const user = requireUser(database, request, clock, env, "me.read");
+        const person = personOf(user.identity.user);
         return sendJson(response, 200, {
-          user: { id: user.id, username: user.username, role: user.role, accent: user.accent }
+          user: { id: user.id, username: user.username, role: user.role, accent: user.accent, person },
+          people: listPeople(database),
+          writableFor: writableFor(person)
         });
       }
       if (request.method === "GET" && sendStatic(response, pathname, request)) {
@@ -438,6 +489,7 @@ export function createApp({
         return sendJson(response, 404, { error: "Not found." });
       }
       const user = requireUser(database, request, clock, env, "journal.api");
+      user.person = personOf(user.identity.user);
       if (request.method === "PUT" && pathname === "/api/me/accent") {
         const payload = await readJson(request);
         if (!ACCENTS.has(payload?.accent)) {
@@ -447,13 +499,24 @@ export function createApp({
           .run(payload.accent, user.id);
         return sendJson(response, 200, { accent: payload.accent });
       }
+      // Names: each person changes their own; user1 can change both.
+      const renamed = pathname.match(/^\/api\/people\/(user[12])$/);
+      if (renamed && request.method === "PUT") {
+        if (!writableFor(user.person).includes(renamed[1])) {
+          forbid(user.identity, "person.rename", pathname, "You can only change your own name.");
+        }
+        renamePerson(database, renamed[1], nameInput((await readJson(request))?.name));
+        return sendJson(response, 200, { people: listPeople(database) });
+      }
+
+      const owner = ownerOf(user, url);
       if (request.method === "GET" && pathname === "/api/templates") {
         const cadence = url.searchParams.get("cadence");
         if (cadence) {
           validCadence(cadence);
         }
         return sendJson(response, 200, {
-          templates: listTemplates(database, user.id, cadence)
+          templates: listTemplates(database, owner.id, cadence)
         });
       }
       if (request.method === "POST" && pathname === "/api/templates") {
@@ -461,21 +524,21 @@ export function createApp({
         const count = database.prepare(`
           SELECT COUNT(*) AS count FROM prompt_templates
           WHERE user_id = ? AND cadence = ?
-        `).get(user.id, cadence).count;
+        `).get(owner.id, cadence).count;
         if (count >= MAX_PROMPT_TEMPLATES) {
           throw new HttpError(400, `A ${cadence} journal can have at most ${MAX_PROMPT_TEMPLATES} prompts.`);
         }
         const position = database.prepare(`
           SELECT COALESCE(MAX(position), -1) + 1 AS position
           FROM prompt_templates WHERE user_id = ? AND cadence = ?
-        `).get(user.id, cadence).position;
+        `).get(owner.id, cadence).position;
         const id = randomUUID();
         const timestamp = clock().toISOString();
         database.prepare(`
           INSERT INTO prompt_templates(id, user_id, cadence, prompt, position, created_at, updated_at)
           VALUES (?, ?, ?, ?, ?, ?, ?)
-        `).run(id, user.id, cadence, prompt, position, timestamp, timestamp);
-        const template = listTemplates(database, user.id, cadence).find((item) => item.id === id);
+        `).run(id, owner.id, cadence, prompt, position, timestamp, timestamp);
+        const template = listTemplates(database, owner.id, cadence).find((item) => item.id === id);
         return sendJson(response, 201, { template });
       }
 
@@ -489,14 +552,14 @@ export function createApp({
         const result = database.prepare(`
           UPDATE prompt_templates SET prompt = ?, updated_at = ?
           WHERE id = ? AND user_id = ?
-        `).run(prompt, clock().toISOString(), templateId, user.id);
+        `).run(prompt, clock().toISOString(), templateId, owner.id);
         if (result.changes === 0) {
           throw new HttpError(404, "Prompt template not found.");
         }
         const template = database.prepare(`
           SELECT id, cadence, prompt, position, created_at, updated_at
           FROM prompt_templates WHERE id = ? AND user_id = ?
-        `).get(templateId, user.id);
+        `).get(templateId, owner.id);
         return sendJson(response, 200, {
           template: {
             id: template.id,
@@ -511,7 +574,7 @@ export function createApp({
       if (templateId && request.method === "DELETE") {
         const result = database.prepare(
           "DELETE FROM prompt_templates WHERE id = ? AND user_id = ?"
-        ).run(templateId, user.id);
+        ).run(templateId, owner.id);
         if (result.changes === 0) {
           throw new HttpError(404, "Prompt template not found.");
         }
@@ -524,7 +587,7 @@ export function createApp({
           validCadence(cadence);
         }
         return sendJson(response, 200, {
-          entries: listEntries(database, user.id, { cadence })
+          entries: listEntries(database, owner.id, { cadence })
         });
       }
       if (request.method === "POST" && pathname === "/api/entries") {
@@ -532,26 +595,25 @@ export function createApp({
         const cadence = validCadence(payload?.cadence);
         const periodStart = validatePeriod(cadence, payload?.periodStart);
         purgeExpiredEntries(database, clock);
-        const templates = listTemplates(database, user.id, cadence);
-        if (templates.length === 0) {
-          throw new HttpError(400, `Add at least one ${cadence} prompt before creating an entry.`);
-        }
+        // The entry starts with the current prompts (or none); its questions can then be changed
+        // on their own, so one month or year can ask different questions from another.
+        const templates = listTemplates(database, owner.id, cadence);
         const id = randomUUID();
         const timestamp = clock().toISOString();
         withTransaction(database, () => {
           const existing = database.prepare(`
             SELECT deleted_at FROM entries
             WHERE user_id = ? AND cadence = ? AND period_start = ?
-          `).get(user.id, cadence, periodStart);
+          `).get(owner.id, cadence, periodStart);
           if (existing) {
             throw new HttpError(409, existing.deleted_at
-              ? "A deleted entry already exists for this period. Restore it or wait for it to expire."
+              ? "A deleted entry already exists for this period. Restore it, or delete it for good from the trash."
               : "An entry already exists for this period.");
           }
           database.prepare(`
             INSERT INTO entries(id, user_id, cadence, period_start, created_at, updated_at)
             VALUES (?, ?, ?, ?, ?, ?)
-          `).run(id, user.id, cadence, periodStart, timestamp, timestamp);
+          `).run(id, owner.id, cadence, periodStart, timestamp, timestamp);
           const addAnswer = database.prepare(`
             INSERT INTO entry_answers(id, entry_id, prompt, answer, position)
             VALUES (?, ?, ?, '', ?)
@@ -560,54 +622,83 @@ export function createApp({
             addAnswer.run(randomUUID(), id, template.prompt, template.position);
           }
         });
-        const entry = findEntry(database, user.id, id);
+        const entry = findEntry(database, owner.id, id);
         return sendJson(response, 201, { entry });
       }
 
       const entryId = routeId(pathname, /^\/api\/entries\/([^/]+)$/);
       if (entryId && request.method === "PUT") {
+        // `answers` is the entry's whole list of questions, in order: { id, prompt?, answer } for
+        // a saved one (prompt changes its question), { prompt, answer } for a new one. Questions
+        // left out are removed from this entry only.
         const payload = await readJson(request);
         if (!Array.isArray(payload?.answers) || payload.answers.length > MAX_PROMPT_TEMPLATES) {
-          throw new HttpError(400, "Answers must be an array of journal responses.");
+          throw new HttpError(400, `An entry has at most ${MAX_PROMPT_TEMPLATES} questions.`);
         }
         const answers = payload.answers.map((answer) => {
-          if (!answer || typeof answer.id !== "string" ||
-              typeof answer.answer !== "string" || answer.answer.length > MAX_ANSWER_LENGTH) {
-            throw new HttpError(400, "Each response needs an answer ID and text no longer than 20,000 characters.");
+          if (!answer || typeof answer !== "object" || typeof answer.answer !== "string" ||
+              answer.answer.length > MAX_ANSWER_LENGTH ||
+              (answer.id !== undefined && typeof answer.id !== "string")) {
+            throw new HttpError(400, "Each response needs text no longer than 20,000 characters.");
           }
-          return answer;
+          if (answer.id === undefined && answer.prompt === undefined) {
+            throw new HttpError(400, "A new question needs its text.");
+          }
+          return {
+            id: answer.id,
+            prompt: answer.prompt === undefined ? null : questionText(answer.prompt),
+            answer: answer.answer
+          };
         });
-        if (new Set(answers.map((answer) => answer.id)).size !== answers.length) {
+        const savedIds = answers.filter((answer) => answer.id !== undefined).map((answer) => answer.id);
+        if (new Set(savedIds).size !== savedIds.length) {
           throw new HttpError(400, "An answer may only appear once.");
         }
         withTransaction(database, () => {
           const entry = database.prepare(`
             SELECT id FROM entries
             WHERE id = ? AND user_id = ? AND deleted_at IS NULL
-          `).get(entryId, user.id);
+          `).get(entryId, owner.id);
           if (!entry) {
             throw new HttpError(404, "Journal entry not found.");
           }
-          const updateAnswer = database.prepare(`
-            UPDATE entry_answers SET answer = ? WHERE id = ? AND entry_id = ?
-          `);
-          for (const answer of answers) {
-            const result = updateAnswer.run(answer.answer, answer.id, entryId);
-            if (result.changes === 0) {
-              throw new HttpError(400, "An answer does not belong to this journal entry.");
+          const existing = new Set(database.prepare("SELECT id FROM entry_answers WHERE entry_id = ?")
+            .all(entryId).map((row) => row.id));
+          if (savedIds.some((id) => !existing.has(id))) {
+            throw new HttpError(400, "An answer does not belong to this journal entry.");
+          }
+          const kept = new Set(savedIds);
+          const removeAnswer = database.prepare("DELETE FROM entry_answers WHERE id = ? AND entry_id = ?");
+          for (const id of existing) {
+            if (!kept.has(id)) {
+              removeAnswer.run(id, entryId);
             }
           }
+          const updateAnswer = database.prepare(`
+            UPDATE entry_answers SET prompt = COALESCE(?, prompt), answer = ?, position = ?
+            WHERE id = ? AND entry_id = ?
+          `);
+          const addAnswer = database.prepare(`
+            INSERT INTO entry_answers(id, entry_id, prompt, answer, position) VALUES (?, ?, ?, ?, ?)
+          `);
+          answers.forEach((answer, position) => {
+            if (answer.id === undefined) {
+              addAnswer.run(randomUUID(), entryId, answer.prompt, answer.answer, position);
+            } else {
+              updateAnswer.run(answer.prompt, answer.answer, position, answer.id, entryId);
+            }
+          });
           database.prepare("UPDATE entries SET updated_at = ? WHERE id = ?")
             .run(clock().toISOString(), entryId);
         });
-        return sendJson(response, 200, { entry: findEntry(database, user.id, entryId) });
+        return sendJson(response, 200, { entry: findEntry(database, owner.id, entryId) });
       }
       if (entryId && request.method === "DELETE") {
         const timestamp = clock().toISOString();
         const result = database.prepare(`
           UPDATE entries SET deleted_at = ?, updated_at = ?
           WHERE id = ? AND user_id = ? AND deleted_at IS NULL
-        `).run(timestamp, timestamp, entryId, user.id);
+        `).run(timestamp, timestamp, entryId, owner.id);
         if (result.changes === 0) {
           throw new HttpError(404, "Journal entry not found.");
         }
@@ -616,8 +707,20 @@ export function createApp({
       if (request.method === "GET" && pathname === "/api/trash") {
         purgeExpiredEntries(database, clock);
         return sendJson(response, 200, {
-          entries: listEntries(database, user.id, { deleted: true })
+          entries: listEntries(database, owner.id, { deleted: true })
         });
+      }
+
+      // Delete for good, before the seven days are over. Only from the trash.
+      const trashId = routeId(pathname, /^\/api\/trash\/([^/]+)$/);
+      if (trashId && request.method === "DELETE") {
+        const result = database.prepare(`
+          DELETE FROM entries WHERE id = ? AND user_id = ? AND deleted_at IS NOT NULL
+        `).run(trashId, owner.id);
+        if (result.changes === 0) {
+          throw new HttpError(404, "Journal entry is not in the trash.");
+        }
+        return sendJson(response, 200, { deleted: true });
       }
 
       const restoreId = routeId(pathname, /^\/api\/trash\/([^/]+)\/restore$/);
@@ -626,12 +729,12 @@ export function createApp({
         const result = database.prepare(`
           UPDATE entries SET deleted_at = NULL, updated_at = ?
           WHERE id = ? AND user_id = ? AND deleted_at IS NOT NULL
-        `).run(clock().toISOString(), restoreId, user.id);
+        `).run(clock().toISOString(), restoreId, owner.id);
         if (result.changes === 0) {
           throw new HttpError(404, "Journal entry is not in recoverable trash.");
         }
         return sendJson(response, 200, {
-          entry: findEntry(database, user.id, restoreId)
+          entry: findEntry(database, owner.id, restoreId)
         });
       }
 

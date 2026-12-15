@@ -17,6 +17,10 @@ const templateForm = document.querySelector("#template-form");
 const templateError = document.querySelector("#template-error");
 
 let user = null;
+let people = [];
+let writable = [];
+// The person whose journal is open: oneself, or for user1 also user2 (they write for both).
+let viewing = null;
 let cadence = "monthly";
 let showingTrash = false;
 let editingEntryId = null;
@@ -56,6 +60,45 @@ async function request(path, options = {}) {
   return body;
 }
 
+const nameOf = (person) => people.find(({ id }) => id === person)?.name ?? person;
+const viewingOther = () => Boolean(viewing && user?.person && viewing !== user.person);
+
+// Journal API paths, for the journal that is open.
+function journalPath(path) {
+  if (!viewingOther()) {
+    return path;
+  }
+  return `${path}${path.includes("?") ? "&" : "?"}for=${encodeURIComponent(viewing)}`;
+}
+
+// The name button, the switch between the two journals, and the line about privacy.
+function drawPeople() {
+  userName.textContent = user.person ? `${nameOf(user.person)} ✎` : user.username;
+  userName.disabled = !user.person;
+  const tabs = document.querySelector("#person-tabs");
+  tabs.hidden = writable.length < 2;
+  tabs.replaceChildren(...(writable.length < 2 ? [] : writable.map((person) => {
+    const button = makeElement("button", "tab-button", person === user.person ? `My journal` : `${nameOf(person)}'s journal`);
+    button.type = "button";
+    button.setAttribute("aria-pressed", String(person === viewing));
+    button.addEventListener("click", () => {
+      viewing = person;
+      showingTrash = false;
+      editingEntryId = null;
+      createPanel.hidden = true;
+      drawPeople();
+      loadJournal();
+    });
+    return button;
+  })));
+  const other = people.find(({ id }) => id !== user.person);
+  document.querySelector("#privacy-note").textContent = user.person === "user1" && writable.length > 1
+    ? `You can also open and write ${other.name}'s journal. Answers are never included in application logs or metric labels.`
+    : user.person === "user2"
+      ? `${nameOf("user1")} can also open and write your journal. Answers are never included in application logs or metric labels.`
+      : "Journal answers are private to your account and are never included in application logs or metric labels.";
+}
+
 function setTheme(accent) {
   document.documentElement.dataset.accent = accent;
   accentSelect.value = accent;
@@ -65,6 +108,7 @@ function setTheme(accent) {
 // when it asks, or reopen the page).
 function showLogin(message) {
   user = null;
+  viewing = null;
   editingEntryId = null;
   currentTemplates = [];
   entryList.replaceChildren();
@@ -83,10 +127,13 @@ async function loadCurrentUser() {
   try {
     const response = await request("/api/me");
     user = response.user;
+    people = response.people;
+    writable = response.writableFor;
+    viewing = user.person;
     loginPanel.hidden = true;
     journal.hidden = false;
     userTools.hidden = false;
-    userName.textContent = user.username;
+    drawPeople();
     setTheme(user.accent);
     await loadJournal();
   } catch (error) {
@@ -123,7 +170,7 @@ function renderTemplate(template) {
         return;
       }
       try {
-        await request(`/api/templates/${encodeURIComponent(template.id)}`, { method: "DELETE" });
+        await request(journalPath(`/api/templates/${encodeURIComponent(template.id)}`), { method: "DELETE" });
         await loadJournal();
       } catch (error) {
         templateError.textContent = error.message;
@@ -142,7 +189,7 @@ function beginTemplateEdit(item, template) {
   const actions = makeElement("div", "template-actions");
   const save = makeTextButton("Save", "", async () => {
     try {
-      await request(`/api/templates/${encodeURIComponent(template.id)}`, {
+      await request(journalPath(`/api/templates/${encodeURIComponent(template.id)}`), {
         method: "PUT",
         body: JSON.stringify({ prompt: input.value })
       });
@@ -164,29 +211,44 @@ function renderTemplates() {
   document.querySelector("#template-count").textContent =
     `${currentTemplates.length} ${currentTemplates.length === 1 ? "prompt" : "prompts"}`;
   if (currentTemplates.length === 0) {
-    templateList.append(makeElement("li", "template-empty", "Add at least one prompt before creating an entry."));
+    templateList.append(makeElement("li", "template-empty", "No prompts: new entries start empty, and you add their questions."));
   } else {
     for (const template of currentTemplates) {
       templateList.append(renderTemplate(template));
     }
   }
-  const canCreate = currentTemplates.length > 0;
-  document.querySelector("#create-toggle").disabled = !canCreate || showingTrash;
-  document.querySelector("#create-submit").disabled = !canCreate;
-  document.querySelector("#template-hint").textContent = canCreate
-    ? "Your current prompts will be copied into this entry. Later template edits won't change saved entries."
-    : "Add a prompt template above before creating this type of entry.";
+  document.querySelector("#create-toggle").disabled = showingTrash;
+  document.querySelector("#template-hint").textContent = currentTemplates.length > 0
+    ? "The entry starts with your current prompts. You can then change, remove or add questions in this entry only."
+    : "The entry starts empty: add its questions when you write it.";
+}
+
+// One question of an entry being edited: its text, its answer, and a button to remove it.
+function renderAnswerField(answer = { prompt: "", answer: "" }) {
+  const field = makeElement("div", "answer-field");
+  if (answer.id) {
+    field.dataset.answerId = answer.id;
+  }
+  const row = makeElement("div", "question-row");
+  const question = makeElement("input", "question-input");
+  question.value = answer.prompt;
+  question.maxLength = 300;
+  question.placeholder = "Question";
+  question.setAttribute("aria-label", "Question");
+  const remove = makeTextButton("Remove", "text-button-danger", () => field.remove());
+  remove.setAttribute("aria-label", "Remove this question from the entry");
+  row.append(question, remove);
+  const textarea = makeElement("textarea");
+  textarea.value = answer.answer;
+  textarea.maxLength = 20000;
+  textarea.setAttribute("aria-label", "Answer");
+  field.append(row, textarea);
+  return field;
 }
 
 function renderAnswer(answer, editable) {
   if (editable) {
-    const label = makeElement("label", "answer-field", answer.prompt);
-    const textarea = makeElement("textarea");
-    textarea.value = answer.answer;
-    textarea.maxLength = 20000;
-    textarea.dataset.answerId = answer.id;
-    label.append(textarea);
-    return label;
+    return renderAnswerField(answer);
   }
 
   const block = makeElement("section", "answer-block");
@@ -211,7 +273,17 @@ function renderEntry(entry) {
   if (showingTrash) {
     actions.append(makeTextButton("Restore entry", "", async () => {
       try {
-        await request(`/api/trash/${encodeURIComponent(entry.id)}/restore`, { method: "POST" });
+        await request(journalPath(`/api/trash/${encodeURIComponent(entry.id)}/restore`), { method: "POST" });
+        await loadJournal();
+      } catch (error) {
+        pageError.textContent = error.message;
+      }
+    }), makeTextButton("Delete forever", "text-button-danger", async () => {
+      if (!window.confirm(`Delete ${periodLabel(entry)} for good? It cannot be restored afterwards.`)) {
+        return;
+      }
+      try {
+        await request(journalPath(`/api/trash/${encodeURIComponent(entry.id)}`), { method: "DELETE" });
         await loadJournal();
       } catch (error) {
         pageError.textContent = error.message;
@@ -233,7 +305,7 @@ function renderEntry(entry) {
           return;
         }
         try {
-          await request(`/api/entries/${encodeURIComponent(entry.id)}`, { method: "DELETE" });
+          await request(journalPath(`/api/entries/${encodeURIComponent(entry.id)}`), { method: "DELETE" });
           await loadJournal();
         } catch (error) {
           pageError.textContent = error.message;
@@ -248,20 +320,26 @@ function renderEntry(entry) {
   for (const answer of entry.answers) {
     card.append(renderAnswer(answer, editable));
   }
-  if (entry.answers.length === 0) {
-    card.append(makeElement("p", "entry-meta", "This entry has no saved prompts."));
+  if (entry.answers.length === 0 && !editable) {
+    card.append(makeElement("p", "entry-meta", "This entry has no questions yet."));
   }
   if (editable) {
     const actions = makeElement("div", "entry-form-actions");
+    const add = makeTextButton("+ Add a question", "", () => {
+      const field = renderAnswerField();
+      actions.before(field);
+      field.querySelector("input").focus();
+    });
     const save = makeElement("button", "button button-primary", "Save reflection");
     save.type = "button";
     save.addEventListener("click", async () => {
-      const answers = [...card.querySelectorAll("textarea[data-answer-id]")].map((textarea) => ({
-        id: textarea.dataset.answerId,
-        answer: textarea.value
+      const answers = [...card.querySelectorAll(".answer-field")].map((field) => ({
+        ...(field.dataset.answerId ? { id: field.dataset.answerId } : {}),
+        prompt: field.querySelector("input").value,
+        answer: field.querySelector("textarea").value
       }));
       try {
-        await request(`/api/entries/${encodeURIComponent(entry.id)}`, {
+        await request(journalPath(`/api/entries/${encodeURIComponent(entry.id)}`), {
           method: "PUT",
           body: JSON.stringify({ answers })
         });
@@ -271,7 +349,7 @@ function renderEntry(entry) {
         pageError.textContent = error.message;
       }
     });
-    actions.append(save);
+    actions.append(add, save);
     card.append(actions);
   }
   return card;
@@ -289,19 +367,21 @@ async function loadJournal() {
   document.querySelector("#trash-toggle").textContent = showingTrash ? "Back to journal" : "Trash";
   document.querySelector("#create-toggle").hidden = showingTrash;
   document.querySelector("#template-panel").hidden = showingTrash;
-  document.querySelector("#list-eyebrow").textContent = showingTrash ? "Recoverable for seven days" : "Your reflections";
+  const whose = viewingOther() ? `${nameOf(viewing)}'s` : "Your";
+  document.querySelector("#list-eyebrow").textContent = showingTrash ? "Recoverable for seven days"
+    : viewingOther() ? `${nameOf(viewing)}'s reflections` : "Your reflections";
   document.querySelector("#list-title").textContent = showingTrash ? "Recently deleted" :
     `${cadence === "monthly" ? "Monthly" : "Yearly"} entries`;
   document.querySelector("#page-title").textContent = showingTrash
-    ? "Your journal"
-    : `Your ${cadence === "monthly" ? "monthly" : "yearly"} journal`;
+    ? `${whose} journal`
+    : `${whose} ${cadence === "monthly" ? "monthly" : "yearly"} journal`;
   try {
-    const templateResponse = await request(`/api/templates?cadence=${cadence}`);
+    const templateResponse = await request(journalPath(`/api/templates?cadence=${cadence}`));
     currentTemplates = templateResponse.templates;
     renderTemplates();
-    const response = await request(showingTrash
+    const response = await request(journalPath(showingTrash
       ? "/api/trash"
-      : `/api/entries?cadence=${cadence}`);
+      : `/api/entries?cadence=${cadence}`));
     const entries = showingTrash
       ? response.entries
       : response.entries.filter((entry) => entry.cadence === cadence);
@@ -314,7 +394,7 @@ async function loadJournal() {
       : "Your first reflection is waiting.";
     document.querySelector("#empty-copy").textContent = showingTrash
       ? "Deleted entries are permanently removed after seven days."
-      : "Add prompts for this cadence, then create an entry whenever you’re ready.";
+      : "Create an entry whenever you’re ready.";
   } catch (error) {
     pageError.textContent = error.message;
     entryList.replaceChildren();
@@ -387,7 +467,7 @@ createForm.addEventListener("submit", async (event) => {
     ? `${document.querySelector("#period-month").value}-01`
     : `${document.querySelector("#period-year").value}-01-01`;
   try {
-    const result = await request("/api/entries", {
+    const result = await request(journalPath("/api/entries"), {
       method: "POST",
       body: JSON.stringify({ cadence, periodStart })
     });
@@ -404,7 +484,7 @@ templateForm.addEventListener("submit", async (event) => {
   templateError.textContent = "";
   const prompt = document.querySelector("#new-prompt").value;
   try {
-    await request("/api/templates", {
+    await request(journalPath("/api/templates"), {
       method: "POST",
       body: JSON.stringify({ cadence, prompt })
     });
@@ -413,6 +493,48 @@ templateForm.addEventListener("submit", async (event) => {
     document.querySelector("#template-panel").open = true;
   } catch (error) {
     templateError.textContent = error.message;
+  }
+});
+
+// Names: each person changes their own; user1 can change both.
+const namesDialog = document.querySelector("#names");
+userName.addEventListener("click", () => {
+  if (!user?.person) {
+    return;
+  }
+  const fields = document.querySelector("#name-fields");
+  const editable = writable.length > 1 ? writable : [user.person];
+  fields.replaceChildren(...editable.map((person) => {
+    const label = makeElement("label", "", person === user.person ? "Your name" : "Their name");
+    const input = makeElement("input");
+    input.value = nameOf(person);
+    input.maxLength = 40;
+    input.required = true;
+    input.dataset.person = person;
+    label.append(input);
+    return label;
+  }));
+  document.querySelector("#name-error").textContent = "";
+  namesDialog.showModal();
+  fields.querySelector("input").select();
+});
+document.querySelector("#names-cancel").addEventListener("click", () => namesDialog.close());
+document.querySelector("#names-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  try {
+    for (const input of document.querySelectorAll("#name-fields input")) {
+      if (input.value.trim() !== nameOf(input.dataset.person)) {
+        ({ people } = await request(`/api/people/${input.dataset.person}`, {
+          method: "PUT",
+          body: JSON.stringify({ name: input.value })
+        }));
+      }
+    }
+    namesDialog.close();
+    drawPeople();
+    loadJournal();
+  } catch (error) {
+    document.querySelector("#name-error").textContent = error.message;
   }
 });
 
